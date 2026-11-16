@@ -32,21 +32,78 @@ def binary(model, name):
     return pulp.LpVariable(name, cat="Binary")
 
 
-def solve(sure, oncul, C, time_limit=120):
-    """Modeli kurar ve çözer. Dönen değer: {istasyon_no: [iş, iş, ...]}"""
-    isler = sorted(sure)
-    toplam = sum(sure.values())
+def solver(time_limit):
+    """Kurulu en hızlı çözücüyü seçer.
 
-    # Kaç istasyon "açılabilir"? Modele bir üst sınır vermemiz gerekiyor.
-    # 2 * alt sınır + 1 her zaman yeterli (istasyonlar en az yarı dolu doldurulabilir).
-    K = 2 * math.ceil(toplam / C) + 1
+    HiGHS (pip install highspy) bu problemde CBC'den belirgin şekilde hızlı.
+    Kurulu değilse PuLP'un varsayılan açık kaynak çözücüsü CBC kullanılır.
+    """
+    mevcut = pulp.listSolvers(onlyAvailable=True)
+    if "HiGHS" in mevcut:
+        return pulp.HiGHS(msg=False, timeLimit=time_limit)
+    return pulp.COIN_CMD(msg=False, timeLimit=time_limit)
+
+
+def station_ranges(sure, oncul, C, K):
+    """Her işin hangi istasyon aralığında olabileceğini hesaplar: {iş: (en_erken, en_gec)}
+
+    En erken istasyon: iş ve bütün öncülleri, kendisinden önceki istasyonlara sığmak
+    zorunda. Toplam süreleri C'nin 2,3 katıysa iş en erken 3. istasyonda olabilir.
+        en_erken = tavan((süre + öncüllerin toplam süresi) / C)
+    En geç istasyon: aynı mantığın tersi; iş ve bütün ardılları son istasyonlara sığmalı.
+        en_gec = K + 1 - tavan((süre + ardılların toplam süresi) / C)
+
+    Bu aralığın dışındaki x[i, k] değişkenleri zaten 0 olmak zorunda; onları hiç
+    oluşturmayınca model küçülür ve çözücü çok daha hızlı çalışır.
+    """
+    import networkx as nx
+    from precedence import build_graph
+
+    G = build_graph(sure, oncul)
+    aralik = {}
+    for i in sure:
+        once = sure[i] + sum(sure[j] for j in nx.ancestors(G, i))
+        sonra = sure[i] + sum(sure[j] for j in nx.descendants(G, i))
+        aralik[i] = (math.ceil(once / C), K + 1 - math.ceil(sonra / C))
+    return aralik
+
+
+def solve(sure, oncul, C, time_limit=120):
+    """Modeli kurar ve çözer.
+
+    Dönen değer: (atama, kanitlandi)
+        atama      -> {istasyon_no: [iş, iş, ...]}
+        kanitlandi -> True ise çözücü bu çözümün en iyi olduğunu kanıtladı.
+                      False ise süre sınırına takıldı; bulunan en iyi çözüm döndü.
+    """
+    # Lazım olduğu anda içe aktarıyoruz: balance_rpw de bu dosyadan içe aktarım yapıyor.
+    from balance_rpw import solve as kural_ile_coz
+
+    isler = sorted(sure)
+
+    # Üst sınır K: iki sezgisel kuralın bulduğu en iyi istasyon sayısı.
+    # Model bundan kötüsünü zaten aramamalı. Ayrıca sezgisel çözüm, çözücü
+    # süre sınırına takılırsa elimizde kalacak yedek çözüm olur.
+    yedek = min((kural_ile_coz(sure, oncul, C, kural=k) for k in ("rpw", "ltt")), key=len)
+    K = len(yedek)
+
+    # Sezgisel çözüm zaten alt sınıra ulaştıysa daha iyisi olamaz: en iyi olduğu kanıtlanmıştır.
+    # Modeli çözmeye gerek yok.
+    if K == math.ceil(sum(sure.values()) / C):
+        return yedek, True
+
     istasyonlar = range(1, K + 1)
+    aralik = station_ranges(sure, oncul, C, K)
+
+    def olasi(i):
+        """i işinin atanabileceği istasyonlar."""
+        return range(aralik[i][0], aralik[i][1] + 1)
 
     model = pulp.LpProblem("hat_dengeleme", pulp.LpMinimize)
 
     # ---- Karar değişkenleri ----
-    # x[i, k] = 1  ->  i. iş k. istasyona atandı
-    x = {(i, k): binary(model, f"x_{i}_{k}") for i in isler for k in istasyonlar}
+    # x[i, k] = 1  ->  i. iş k. istasyona atandı (sadece mümkün istasyonlar için)
+    x = {(i, k): binary(model, f"x_{i}_{k}") for i in isler for k in olasi(i)}
     # y[k] = 1  ->  k. istasyon kullanılıyor (açık)
     y = {k: binary(model, f"y_{k}") for k in istasyonlar}
 
@@ -55,18 +112,18 @@ def solve(sure, oncul, C, time_limit=120):
 
     # ---- Kısıt 1: her iş tam olarak bir istasyona atanır ----
     for i in isler:
-        model += pulp.lpSum(x[i, k] for k in istasyonlar) == 1
+        model += pulp.lpSum(x[i, k] for k in olasi(i)) == 1
 
     # ---- Kısıt 2: istasyon yükü çevrim süresini aşamaz; kapalı istasyona iş atanamaz ----
     for k in istasyonlar:
-        model += pulp.lpSum(sure[i] * x[i, k] for i in isler) <= C * y[k]
+        model += pulp.lpSum(sure[i] * x[i, k] for i in isler if (i, k) in x) <= C * y[k]
 
     # ---- Kısıt 3: öncelik. p, i'nin öncülüyse p'nin istasyon numarası i'ninkinden büyük olamaz ----
     # Σ k·x[p,k] işin atandığı istasyonun numarasını verir (çünkü tek bir k için x = 1).
     for i in isler:
         for p in oncul[i]:
-            model += (pulp.lpSum(k * x[p, k] for k in istasyonlar)
-                      <= pulp.lpSum(k * x[i, k] for k in istasyonlar))
+            model += (pulp.lpSum(k * x[p, k] for k in olasi(p))
+                      <= pulp.lpSum(k * x[i, k] for k in olasi(i)))
 
     # ---- Kısıt 4: istasyonlar sırayla açılır (k+1 açıksa k de açık) ----
     # Modelin doğruluğu için şart değil; aynı çözümün farklı numaralanmış kopyalarını
@@ -74,18 +131,33 @@ def solve(sure, oncul, C, time_limit=120):
     for k in list(istasyonlar)[:-1]:
         model += y[k + 1] <= y[k]
 
-    sonuc = model.solve(pulp.COIN_CMD(msg=False, timeLimit=time_limit))
+    sonuc = model.solve(solver(time_limit))
     # PuLP 4 çözüm durumunu dönen nesnede verir, PuLP 3 model.status'ta tutar.
     durum = getattr(sonuc, "status_str", None) or pulp.LpStatus[model.status]
-    if durum != "Optimal":
-        raise RuntimeError(f"Çözücü en iyi çözümü bulamadı. Durum: {durum}")
 
+    # Her iş için değeri en büyük x[i, k] değişkeninin istasyonunu al.
+    # Çözücü bazı değişkenleri ön işlemde modelden çıkarabilir; PuLP onlar için değer
+    # döndürmeyebilir (None). Tek bir olası istasyonu olan iş zaten oraya atanmak zorunda.
     atama = {}
-    for k in istasyonlar:
-        isler_k = [i for i in isler if pulp.value(x[i, k]) > 0.5]
-        if isler_k:
-            atama[k] = isler_k
-    return atama
+    for i in isler:
+        degerler = {k: pulp.value(x[i, k]) for k in olasi(i)}
+        bilinen = {k: v for k, v in degerler.items() if v is not None}
+        if bilinen and max(bilinen.values()) > 0.5:
+            k = max(bilinen, key=bilinen.get)
+        elif len(degerler) == 1:
+            k = next(iter(degerler))
+        else:
+            continue
+        atama.setdefault(k, []).append(i)
+    atama = dict(sorted(atama.items()))
+
+    tam_cozum = sum(len(v) for v in atama.values()) == len(isler)
+    if durum == "Optimal" and tam_cozum:
+        return atama, True
+    print(f"    [bilgi] çözücü durumu: {durum}, çözüm tam mı: {tam_cozum}")
+    if tam_cozum and len(atama) <= K:
+        return atama, False     # süre doldu ama çözücünün bulduğu bir çözüm var
+    return yedek, False         # çözücü hiç çözüm bulamadı: sezgisel çözümü kullan
 
 
 def metrics(atama, sure, C):
@@ -107,8 +179,8 @@ def main():
     alt_sinir = math.ceil(sum(sure.values()) / C)
 
     print(f"Çevrim süresi C = {C:.0f} dk, teorik alt sınır = {alt_sinir} istasyon")
-    print("Model çözülüyor...")
-    atama = solve(sure, oncul, C)
+    print(f"Model çözülüyor... (çözücü: {type(solver(1)).__name__})")
+    atama, kanitlandi = solve(sure, oncul, C)
 
     satirlar = []
     print(f"\n{'İst.':>4}  {'Yük':>5}  {'Boş':>4}  İşler")
@@ -121,6 +193,8 @@ def main():
 
     m, etkinlik, denge_kaybi, duzgunluk = metrics(atama, sure, C)
     print(f"\nİstasyon sayısı   : {m}  (alt sınır {alt_sinir})")
+    print("En iyi çözüm mü?  : " + ("evet, kanıtlandı" if kanitlandi
+                                    else "kanıtlanmadı (süre sınırı doldu)"))
     print(f"Hat etkinliği     : %{100 * etkinlik:.1f}")
     print(f"Denge kaybı       : %{100 * denge_kaybi:.1f}")
     print(f"Düzgünlük indeksi : {duzgunluk:.1f}")

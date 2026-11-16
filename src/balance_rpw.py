@@ -32,7 +32,7 @@ def positional_weights(sure, oncul):
     agirlik = {}
     for i in sure:
         ardillar = nx.descendants(G, i)   # i'den sonra gelmesi gereken BÜTÜN işler (doğrudan ve dolaylı)
-        # ---------------- GÖREV 1 ----------------
+        # ---------------- GÖREV 1 (tamamlandı) ----------------
         # agirlik[i] = i'nin kendi süresi + ardıllarının sürelerinin toplamı
         # İpucu: sum(sure[j] for j in ardillar)
         agirlik[i] = sure[i] + sum(sure[j] for j in ardillar)
@@ -40,9 +40,14 @@ def positional_weights(sure, oncul):
     return agirlik
 
 
-def solve(sure, oncul, C):
-    """RPW ile istasyon ataması. Dönen değer: {istasyon_no: [iş, iş, ...]}"""
+def solve(sure, oncul, C, kural="rpw"):
+    """Öncelik kuralına göre istasyon ataması. Dönen değer: {istasyon_no: [iş, iş, ...]}
+
+    kural = "rpw" -> adaylar arasından konum ağırlığı en büyük olan seçilir
+    kural = "ltt" -> adaylar arasından süresi en uzun olan seçilir (Largest Task Time)
+    """
     agirlik = positional_weights(sure, oncul)
+    oncelik = agirlik if kural == "rpw" else sure
     atanmis = set()
     atama = {}
     k = 0
@@ -53,7 +58,7 @@ def solve(sure, oncul, C):
         kalan = C                  # bu istasyonda kalan süre
 
         while True:
-            # ---------------- GÖREV 2 ----------------
+            # ---------------- GÖREV 2 (tamamlandı) ----------------
             # adaylar: henüz atanmamış, TÜM öncülleri atanmış ve süresi 'kalan'a sığan işler
             # İpucu: all(p in atanmis for p in oncul[i])
             adaylar = [i for i in sure if i not in atanmis and all(p in atanmis for p in oncul[i]) and sure[i] <= kalan]
@@ -61,8 +66,8 @@ def solve(sure, oncul, C):
             if not adaylar:
                 break              # bu istasyona sığan iş kalmadı -> istasyonu kapat
 
-            # Ağırlığı en büyük aday seçilir; eşitlikte numarası küçük olan.
-            secilen = max(adaylar, key=lambda i: (agirlik[i], -i))
+            # Önceliği en büyük aday seçilir; eşitlikte numarası küçük olan.
+            secilen = max(adaylar, key=lambda i: (oncelik[i], -i))
             atama[k].append(secilen)
             atanmis.add(secilen)
             kalan -= sure[secilen]
