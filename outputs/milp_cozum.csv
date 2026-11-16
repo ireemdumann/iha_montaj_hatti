@@ -1,0 +1,36 @@
+istasyon,is_id,is_adi,sure_dk,kategori
+1,1,Gövde ana yapısını montaj fikstürüne yerleştirme,30,Hazırlık
+1,2,Gövde iç yüzey temizliği ve giriş kontrolü,25,Hazırlık
+1,3,Ana iniş takımı montajı,70,Yapısal
+1,4,Burun iniş takımı montajı,50,Yapısal
+1,10,Ana kablo demetini gövdeye döşeme,120,Elektrik
+2,5,Yakıt tankı montajı,80,Yakıt-İtki
+2,11,Güç dağıtım ünitesi montajı,60,Elektrik
+2,13,Uçuş kontrol bilgisayarı montajı,75,Aviyonik
+2,14,GPS ve ataletsel navigasyon ünitesi montajı,55,Aviyonik
+3,7,Motor bağlantı yatağı montajı,60,Yakıt-İtki
+3,8,Motor montajı,110,Yakıt-İtki
+3,15,Veri linki ve haberleşme modülü montajı,70,Aviyonik
+3,17,Pitot-statik sistem montajı,50,Aviyonik
+4,6,Yakıt hatları ve yakıt pompası montajı,90,Yakıt-İtki
+4,23,Kuyruk konisi ve kuyruk bomu montajı,100,Yapısal
+4,27,Elektro-optik kamera gimbalı montajı,95,Faydalı yük
+5,18,Kanat orta bölümünü gövdeye bağlama,120,Yapısal
+5,20,Sağ dış kanat montajı,90,Yapısal
+5,24,Yatay ve dikey stabilize montajı,85,Yapısal
+6,12,Batarya ve batarya yuvası montajı,50,Elektrik
+6,16,Gövde antenlerinin montajı,65,Aviyonik
+6,25,Kuyruk kontrol yüzeyleri ve servoları montajı,75,Kontrol
+6,32,Yakıt sistemi sızdırmazlık testi,65,Test
+7,9,Pervane ve pervane göbeği montajı,45,Yakıt-İtki
+7,19,Sol dış kanat montajı,90,Yapısal
+7,21,Kanat kablo bağlantıları,80,Elektrik
+7,28,Faydalı yük kablolama ve bağlantıları,60,Faydalı yük
+8,22,Kanatçık servolarının montajı,70,Kontrol
+8,26,Kontrol yüzeyi bağlantı ve açı ayarı,90,Kontrol
+8,29,Elektriksel süreklilik ve izolasyon testi,70,Test
+8,30,Uçuş yazılımı yükleme ve konfigürasyon,60,Test
+9,31,Kontrol yüzeyleri fonksiyon testi,55,Test
+9,33,Motor yer çalıştırma testi,90,Test
+9,34,Gövde kapakları ve kaportaların montajı,80,Yapısal
+9,35,Son görsel kontrol ve dokümantasyon,45,Test
