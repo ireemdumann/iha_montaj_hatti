@@ -6,6 +6,8 @@ AY_DAKIKA = 9000      # 20 gün x 450 dk
 ISINMA = 9000         # ilk ay: hat dolsun, sayma
 IHA_SAYISI = 100      # hattın önünde bekleyen yeterince gövde
 SAPMA = 0.20          # süreler ortalamadan en fazla %20 sapar (varsayım)
+ARIZA_ARALIGI = 2400  # MTBF: 40 saat (varsayım)
+ONARIM_SURESI = 30   # MTTR: 30 dk (varsayım)
 
 # İrem'in çözümünden istasyon süreleri
 df = pd.read_csv("outputs/dengeli_cozum.csv")
@@ -14,7 +16,11 @@ SURELER = df.groupby("istasyon")["sure_dk"].sum().to_dict()
 def rastgele_sure(k):
     ort = SURELER[k]
     return random.triangular(ort * (1 - SAPMA), ort * (1 + SAPMA), ort)
-
+def islem_suresi(k):
+    sure = rastgele_sure(k)
+    if random.random() < sure / ARIZA_ARALIGI:
+        sure += random.expovariate(1 / ONARIM_SURESI)  # onarım süresini ekle
+    return sure
 def iha(env, alan, makine, bitisler):
     onceki = None
     for k in SURELER:
@@ -25,7 +31,7 @@ def iha(env, alan, makine, bitisler):
             makine[onceki[0]].release(onceki[2])
         sira = makine[k].request()       # montaj yerinin boşalmasını bekle
         yield sira
-        yield env.timeout(rastgele_sure(k))
+        yield env.timeout(islem_suresi(k))  # işlem süresi kadar zaman geçir
         onceki = (k, yer, sira)
     alan[onceki[0]].release(onceki[1])
     makine[onceki[0]].release(onceki[2])
